@@ -4,6 +4,7 @@ import type { Transfer, TransferStatus } from '../types/transfer'
 const TRANSFER_ID = 'TRF-2024-00441'
 
 let callCount = 0
+let degradedMode = false
 
 const statusSequence: TransferStatus[] = [
   {
@@ -22,6 +23,19 @@ const statusSequence: TransferStatus[] = [
     startedAt: new Date().toISOString(),
     attempt: 2,
     bankRef: 'BCO-2024-88822',
+  },
+  {
+    status: 'failed',
+    failedAt: new Date().toISOString(),
+    reason: 'Fondos insuficientes en la cuenta origen',
+    code: 'INSUFFICIENT_FUNDS',
+    retryable: true,
+  },
+  {
+    status: 'processing',
+    startedAt: new Date().toISOString(),
+    attempt: 3,
+    bankRef: 'BCO-2024-88823',
   },
   {
     status: 'completed',
@@ -44,16 +58,18 @@ const mockTransfer: Transfer = {
 }
 
 export const handlers = [
-  // Descomentar en min 20 para el escenario de degraded mode:
-  // http.get('/api/v1/transfers/:transferId/status', () => {
-  //   return HttpResponse.json(
-  //     { error: 'SERVICE_UNAVAILABLE', retryAfter: 30 },
-  //     { status: 503 }
-  //   )
-  // }),
+  http.post('/api/v1/_mock/toggle-degraded', () => {
+    degradedMode = !degradedMode
+    return HttpResponse.json({ degradedMode })
+  }),
 
-  // GET estado — cicla los estados con cada llamada
   http.get('/api/v1/transfers/:transferId/status', ({ params }) => {
+    if (degradedMode) {
+      return HttpResponse.json(
+        { error: 'SERVICE_UNAVAILABLE', retryAfter: 30 },
+        { status: 503 }
+      )
+    }
     if (params.transferId !== TRANSFER_ID) {
       return HttpResponse.json({ error: 'TRANSFER_NOT_FOUND' }, { status: 404 })
     }
@@ -62,7 +78,6 @@ export const handlers = [
     return HttpResponse.json(statusSequence[idx])
   }),
 
-  // GET transferencia completa
   http.get('/api/v1/transfers/:transferId', ({ params }) => {
     if (params.transferId !== TRANSFER_ID) {
       return HttpResponse.json({ error: 'TRANSFER_NOT_FOUND' }, { status: 404 })
@@ -70,12 +85,11 @@ export const handlers = [
     return HttpResponse.json(mockTransfer)
   }),
 
-  // POST retry — resetea el ciclo a processing
   http.post('/api/v1/transfers/:transferId/retry', ({ params }) => {
     if (params.transferId !== TRANSFER_ID) {
       return HttpResponse.json({ error: 'TRANSFER_NOT_FOUND' }, { status: 404 })
     }
-    callCount = 1 // vuelve a processing
-    return HttpResponse.json({ queued: true, newAttempt: 2 }, { status: 202 })
+    callCount = 4
+    return HttpResponse.json({ queued: true, newAttempt: 3 }, { status: 202 })
   }),
 ]
